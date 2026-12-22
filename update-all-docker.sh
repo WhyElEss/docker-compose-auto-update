@@ -11,6 +11,7 @@
 #     run for the remaining projects
 #   - intentionally stopped projects are left alone
 #   - build-only projects (no external images) are skipped
+#   - copies of a project in other directories never touch its containers
 #   - only dangling images are pruned, so images of stopped or manually
 #     managed projects survive
 #
@@ -64,6 +65,26 @@ while IFS= read -r DIR; do
     CONTAINERS=$($DOCKER_BIN compose ps -q 2>/dev/null || true)
     if [ -z "$CONTAINERS" ]; then
         echo "Project is not running, skipping."
+        continue
+    fi
+
+    # Only manage a project from the directory its containers were created from.
+    # A copy of a project (backup, source checkout) can have the same compose
+    # project name, so 'compose ps' above also lists the live containers, and
+    # 'compose up' from the copy would recreate them with the copy's config -
+    # e.g. without its .env. Real paths are compared, so a symlink or a trailing
+    # slash in BASE_DIR does not make a project look foreign.
+    HERE=$(pwd -P)
+    FOREIGN=0
+    for CID in $CONTAINERS; do
+        WD=$($DOCKER_BIN inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$CID" 2>/dev/null || true)
+        WD=$(readlink -f -- "$WD" 2>/dev/null || true)
+        if [ "$WD" != "$HERE" ]; then
+            FOREIGN=1
+        fi
+    done
+    if [ "$FOREIGN" -eq 1 ]; then
+        echo "Running containers of this project belong to another directory, skipping."
         continue
     fi
 
