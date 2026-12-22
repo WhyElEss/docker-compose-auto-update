@@ -33,6 +33,8 @@ manually managed projects are left alone.
 
 ### Robustness
 
+- A failed pull is retried (5 attempts, 20 s apart by default): registries
+  sometimes refuse a single request with `toomanyrequests`.
 - A failure in one project (registry outage, rate limit, broken compose file)
   is logged and **never aborts the run** for the remaining projects.
 - An `flock`-based lock prevents overlapping runs if cron fires while a
@@ -81,6 +83,8 @@ Everything is overridable via environment variables:
 | `LOGFILE`    | `$LOGDIR/update-all-docker.log`      | Log file (append-only)                   |
 | `LOCKFILE`   | `$LOGDIR/update-all-docker.lock`     | Lock file for `flock`                    |
 | `DOCKER_BIN` | `/usr/bin/docker`                    | Docker binary (absolute path is cron-safe) |
+| `PULL_ATTEMPTS` | `5`                               | How many times to try a pull before skipping the project |
+| `PULL_RETRY_DELAY` | `20`                           | Seconds between pull attempts            |
 
 ## Example log output
 

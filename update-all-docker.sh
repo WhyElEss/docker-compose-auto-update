@@ -23,6 +23,8 @@ LOGDIR="${LOGDIR:-$HOME/cron-tasks}"
 LOGFILE="${LOGFILE:-$LOGDIR/update-all-docker.log}"
 LOCKFILE="${LOCKFILE:-$LOGDIR/update-all-docker.lock}"
 DOCKER_BIN="${DOCKER_BIN:-/usr/bin/docker}"
+PULL_ATTEMPTS="${PULL_ATTEMPTS:-5}"
+PULL_RETRY_DELAY="${PULL_RETRY_DELAY:-20}"
 
 # --- Sanity check ---
 if ! command -v "$DOCKER_BIN" >/dev/null 2>&1; then
@@ -42,6 +44,20 @@ if ! flock -n 9; then
 fi
 
 echo "=== $(date '+%Y-%m-%d %H:%M:%S') : start ==="
+
+# Registries sometimes refuse a single request (e.g. ghcr.io 'toomanyrequests'
+# with a retry-after of about a millisecond), so one failure is not final.
+pull_images() {
+    local attempt=1
+    until $DOCKER_BIN compose pull --ignore-buildable; do
+        if [ "$attempt" -ge "$PULL_ATTEMPTS" ]; then
+            return 1
+        fi
+        echo "Pull attempt $attempt of $PULL_ATTEMPTS failed, retrying in ${PULL_RETRY_DELAY}s..."
+        sleep "$PULL_RETRY_DELAY"
+        attempt=$((attempt + 1))
+    done
+}
 
 # --- Find unique compose project directories (-print0/-0: space-safe) ---
 find "$BASE_DIR" -maxdepth 5 -type f \( -name "docker-compose.yml" -o -name "docker-compose.yaml" \) -print0 2>/dev/null |
@@ -91,7 +107,7 @@ while IFS= read -r DIR; do
     echo "Pulling latest images..."
     # A failed pull (registry outage, rate limit) must not kill the whole run.
     # --ignore-buildable: don't try to pull locally built images (compose >= 2.20)
-    if ! $DOCKER_BIN compose pull --ignore-buildable; then
+    if ! pull_images; then
         echo "Pull failed in $DIR, skipping."
         continue
     fi
